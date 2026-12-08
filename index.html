@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Game Solver</title>
+<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese ENABLE. Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Black&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a tool at the table, quick and sure. IDEA: the game board itself, a wooden tile set on a teal board.
+   PICTURE: the live 15x15 board. COLOUR: deep teal board, maple tiles, coral accent. TYPE: Archivo Black tiles + Archivo.
+   LAYOUT: board left / controls right on wide, stacked on phone. */
+:root{color-scheme:light dark;--bg:light-dark(#eef3f2,#0d1a1c);--ink:light-dark(#10292c,#e6efee);--mute:light-dark(#4d6567,#93abad);--board:#1f5c63;--grid:#174a50;--tile:#f2d49b;--tileInk:#2a1c08;--acc:#ff6b4a;--card:light-dark(#ffffff,#152a2d);--line:light-dark(#d3dfde,#24413f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Archivo Black",Archivo,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select{font:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding:18px max(4vw,14px) 8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;max-width:1240px;margin:0 auto}
+.top h1{font-size:clamp(26px,4vw,36px)}
+.top p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.seg button{border:0;border-radius:0;min-width:96px}
+.seg button[aria-pressed=true]{background:var(--board);color:#fff}
+</style>
+<header class="top">
+  <div><h1>Word Game Solver</h1><p id="status">Caricamento dizionario…</p></div>
+  <div class="seg" role="group" aria-label="Gioco"><button id="g-scrabble" aria-pressed="true">Scrabble</button><button id="g-crossplay" aria-pressed="false">Crossplay</button></div>
+</header>
+
+<style>
+.main{max-width:1240px;margin:0 auto;padding:8px max(4vw,14px) 40px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+.boardWrap{background:var(--board);border-radius:16px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.12)}
+.board{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px;aspect-ratio:1;user-select:none;-webkit-user-select:none}
+.cell{position:relative;background:var(--grid);border-radius:3px;display:grid;place-items:center;font:clamp(9px,2.6vw,20px)/1 "Archivo Black",sans-serif;color:#fff;cursor:pointer;container-type:size}
+.cell.d{background:#7fc4e8}.cell.t{background:#2e86c9}.cell.D{background:#f4a3b4}.cell.T{background:#e0434f}
+.cell .bl{font:600 clamp(6px,1.5vw,10px)/1 Archivo,sans-serif;color:rgba(0,0,0,.55);letter-spacing:-.02em}
+.cell.t .bl,.cell.T .bl{color:rgba(255,255,255,.85)}
+.cell.star::after{content:"★";position:absolute;color:rgba(0,0,0,.35);font-size:60cqh}
+.cell.tile{background:var(--tile);color:var(--tileInk);box-shadow:inset 0 -2px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.6)}
+.cell.tile.star::after{content:none}
+.cell.tile .pts{position:absolute;right:8%;bottom:6%;font:600 32cqh/1 Archivo,sans-serif}
+.cell.tile.blank{color:#9b5a12}
+.cell.tile.blank::before{content:"";position:absolute;inset:12%;border:1px dashed rgba(155,90,18,.6);border-radius:3px}
+.cell.unsure{outline:3px dashed var(--acc);outline-offset:-2px}
+.cell.ghost{background:var(--acc);color:#fff;box-shadow:inset 0 -2px 0 rgba(0,0,0,.25)}
+.cell.cur{outline:3px solid #ffd54a;outline-offset:-1px;z-index:1}
+.cell.cur::after{content:attr(data-dir);position:absolute;top:-2px;right:1px;font-size:30cqh;color:#ffd54a;text-shadow:0 0 2px #000}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.tools .seg button{min-width:80px}
+.tools[hidden]{display:none}
+.tools small{color:var(--mute);font-size:13px}
+#kbd{position:absolute;opacity:0;width:1px;height:1px;left:-10px;font-size:16px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.note{margin-top:10px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--acc) 14%,transparent);font-size:14px}
+</style>
+<main class="main">
+<section>
+  <div class="boardWrap"><div class="board" id="board" aria-label="Plancia 15 per 15"></div></div>
+  <input id="kbd" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Lettera per la casella selezionata">
+  <div class="tools">
+    <div class="seg" role="group" aria-label="Modalità"><button id="m-letters" aria-pressed="true">Lettere</button><button id="m-bonus" aria-pressed="false">Bonus</button></div>
+    <button id="dirBtn" title="Direzione di scrittura">→ Orizz.</button>
+    <button id="blankBtn" title="Segna la tessera selezionata come jolly (vale 0)">Jolly</button>
+    <button id="clearBoard">Svuota</button>
+  </div>
+  <div class="tools" id="bonusTools" hidden>
+    <button id="bStd">Layout standard</button><button id="bNone">Nessun bonus</button>
+    <small>Tocca una casella per ciclare: vuota → DL → TL → DW → TW</small>
+  </div>
+  <div class="legend"><span><i style="background:#7fc4e8"></i>Lettera ×2</span><span><i style="background:#2e86c9"></i>Lettera ×3</span><span><i style="background:#f4a3b4"></i>Parola ×2</span><span><i style="background:#e0434f"></i>Parola ×3</span><span><i style="background:var(--acc)"></i>Anteprima mossa</span></div>
+  <div class="note" id="cpNote" hidden>Nessun bonus impostato: i punteggi sono valori minimi. Passa a <b>Bonus</b> → Layout standard.</div>
+  <div class="note" id="ocrNote" hidden></div>
+</section>
+
+<style>
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel+.panel{margin-top:16px}
+.panel h2{font-size:20px;margin-bottom:10px}
+.rackRow{display:flex;gap:8px;flex-wrap:wrap}
+.upload{display:flex;align-items:center;justify-content:center;min-height:48px;margin-bottom:12px;border:2px dashed var(--board);border-radius:12px;color:var(--ink);font-weight:600;cursor:pointer;text-align:center;padding:6px 12px}
+.upload:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.upload input{position:absolute;opacity:0;width:1px;height:1px}
+#rack{flex:1 1 180px;min-height:52px;font:24px/1 "Archivo Black",sans-serif;letter-spacing:.18em;text-transform:uppercase;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#solve{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:800;min-width:120px;min-height:52px}
+#solve:disabled{opacity:.5}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:13px;color:var(--mute);font-weight:600;text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:color-mix(in srgb,var(--board) 10%,transparent)}
+tbody tr.sel{background:color-mix(in srgb,var(--acc) 18%,transparent)}
+.w{font-family:"Archivo Black",sans-serif;letter-spacing:.04em}
+.tag{display:inline-block;font-size:11px;font-weight:800;padding:1px 6px;border-radius:6px;background:var(--acc);color:#fff;margin-left:4px;vertical-align:2px}
+.sub{display:block;font-size:12px;color:var(--mute)}
+.empty{color:var(--mute);font-size:15px;margin:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#check{flex:1 1 160px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-transform:uppercase;font-size:16px}
+@media(max-width:480px){table{font-size:13px}td,th{padding:7px 4px}.w{letter-spacing:0}}
+#checkOut{margin:10px 0 0;font-weight:600}
+</style>
+<section>
+  <div class="panel">
+    <h2>Il tuo leggio</h2>
+    <label class="upload" id="uploadLbl"><input type="file" id="shot" accept="image/*"><span>Carica screenshot Crossplay</span></label>
+    <div class="rackRow">
+      <input id="rack" maxlength="7" placeholder="RETINA?" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Lettere del leggio, ? per il jolly">
+      <button id="solve" disabled>Risolvi</button>
+    </div>
+    <p class="hint">Usa <b>?</b> per il jolly. Plancia vuota = prima mossa sulla stella.</p>
+  </div>
+  <div class="panel">
+    <h2>Mosse migliori</h2>
+    <div id="results"><p class="empty">Inserisci il leggio e premi Risolvi.</p></div>
+    <div class="actions" id="playActions" hidden><button id="commit">Metti sulla plancia</button><button id="unpreview">Togli anteprima</button></div>
+  </div>
+  <div class="panel">
+    <h2>Parola valida?</h2>
+    <div class="rackRow"><input id="check" placeholder="QUIXOTRY" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Parola da controllare"><button id="checkBtn">Controlla</button></div>
+    <p id="checkOut" aria-live="polite"></p>
+    <p class="hint">Dizionario ENABLE (inglese, molto vicino a NWL). Crossplay usa una lista più severa: le parole rare potrebbero non passare.</p>
+  </div>
+</section>
+</main>
+
+<script src="engine.js"></script>
+<script src="ocr.js"></script>
+<script src="dict.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const N = 15, KEY = "wgs-v1";
+let dict = null, state, cur = null, dir = "across", mode = "letters", results = [], selIdx = -1;
+
+function blankGrid(){ return Array.from({length:N},()=>Array(N).fill(".")); }
+function stdBonus(){ return WGS.STANDARD_BONUS.map(r=>r.split("")); }
+function cpBonus(){ return WGS.CROSSPLAY_BONUS.map(r=>r.split("")); }
+function load(){
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
+  return Object.assign({game:"scrabble", board:blankGrid(), rack:"", bonus:{scrabble:stdBonus(), crossplay:cpBonus()}}, s||{});
+}
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e) {} }
+state = load();
+if (state.bonus.crossplay.every(r=>r.every(x=>x==="."))) state.bonus.crossplay = cpBonus();
+let unsure = new Set();
+const bonus = () => state.bonus[state.game];
+
+/* ---------- board render ---------- */
+const boardEl = $("board");
+const BL = {d:"DL",t:"TL",D:"DW",T:"TW"};
+function render(){
+  const ghost = new Map();
+  if (selIdx >= 0 && results[selIdx]) for (const p of results[selIdx].placed) ghost.set(p.r*N+p.c, p);
+  const vals = WGS.VALUES[state.game];
+  let html = "";
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+    const t = state.board[r][c], b = bonus()[r][c], g = ghost.get(r*N+c);
+    let cls = "cell", inner = "";
+    if (t !== "."){
+      const isBl = t === t.toLowerCase();
+      cls += " tile" + (isBl ? " blank" : "");
+      inner = t.toUpperCase() + `<span class="pts">${isBl?"":vals[t]}</span>`;
+    } else if (g){
+      cls += " ghost"; inner = g.ch + (g.blank?"":`<span class="pts">${vals[g.ch]}</span>`);
+      if (g.blank) inner = `<span style="opacity:.75">${g.ch.toLowerCase()}</span>`;
+    } else {
+      if (b !== ".") { cls += " " + b; inner = `<span class="bl">${BL[b]}</span>`; }
+    }
+    if (r===7 && c===7) cls += " star";
+    if (unsure.has(r*N+c) && t!==".") cls += " unsure";
+    const isCur = cur && cur[0]===r && cur[1]===c && mode==="letters";
+    if (isCur) cls += " cur";
+    html += `<div class="${cls}" data-r="${r}" data-c="${c}"${isCur?` data-dir="${dir==="across"?"→":"↓"}"`:""}>${inner}</div>`;
+  }
+  boardEl.innerHTML = html;
+  $("cpNote").hidden = !(state.game==="crossplay" && bonus().every(row=>row.every(x=>x===".")));
+}
+
+/* ---------- board editing ---------- */
+const kbd = $("kbd");
+function clearPreview(){ if (selIdx>=0){ selIdx=-1; renderResults(); } }
+boardEl.addEventListener("click", e => {
+  const el = e.target.closest(".cell"); if (!el) return;
+  const r = +el.dataset.r, c = +el.dataset.c;
+  if (mode === "bonus"){
+    const order = [".","d","t","D","T"], b = bonus();
+    b[r][c] = order[(order.indexOf(b[r][c])+1)%5];
+    save(); render(); return;
+  }
+  if (cur && cur[0]===r && cur[1]===c) setDir(dir==="across"?"down":"across");
+  cur = [r,c]; render();
+  kbd.focus({preventScroll:true});
+});
+function step(k){
+  if (!cur) return;
+  const [r,c] = cur;
+  const nr = dir==="down" ? r+k : r, nc = dir==="across" ? c+k : c;
+  if (nr>=0&&nr<N&&nc>=0&&nc<N) cur=[nr,nc];
+}
+function put(ch){
+  if (!cur) return;
+  clearPreview();
+  state.board[cur[0]][cur[1]] = ch;
+  unsure.delete(cur[0]*N+cur[1]);
+  if (ch !== ".") step(1);
+  save(); render();
+}
+kbd.addEventListener("input", () => {
+  const v = kbd.value.replace(/[^a-z]/gi,""); kbd.value = "";
+  for (const ch of v) put(ch.toUpperCase());
+});
+kbd.addEventListener("keydown", e => {
+  if (!cur) return;
+  const mv = {ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];
+  if (mv){ e.preventDefault(); const r=cur[0]+mv[0], c=cur[1]+mv[1]; if(r>=0&&r<N&&c>=0&&c<N) cur=[r,c]; render(); return; }
+  if (e.key==="Backspace"){
+    e.preventDefault(); clearPreview();
+    if (state.board[cur[0]][cur[1]]===".") step(-1);
+    state.board[cur[0]][cur[1]]="."; save(); render();
+  } else if (e.key==="Delete"){ e.preventDefault(); put("."); }
+  else if (e.key===" "){ e.preventDefault(); setDir(dir==="across"?"down":"across"); render(); }
+});
+function setDir(d){ dir=d; $("dirBtn").textContent = d==="across" ? "→ Orizz." : "↓ Vert."; }
+$("dirBtn").onclick = () => { setDir(dir==="across"?"down":"across"); render(); if(cur) kbd.focus({preventScroll:true}); };
+$("blankBtn").onclick = () => {
+  if (!cur) return;
+  const t = state.board[cur[0]][cur[1]];
+  if (t===".") return;
+  state.board[cur[0]][cur[1]] = t===t.toLowerCase() ? t.toUpperCase() : t.toLowerCase();
+  save(); render(); kbd.focus({preventScroll:true});
+};
+let armClear = false;
+$("clearBoard").onclick = () => {
+  if (!armClear){ armClear=true; $("clearBoard").textContent="Conferma?"; setTimeout(()=>{armClear=false;$("clearBoard").textContent="Svuota";},2500); return; }
+  armClear=false; $("clearBoard").textContent="Svuota";
+  state.board = blankGrid(); cur=null; results=[]; selIdx=-1; save(); renderResults(); render();
+};
+function setMode(m){
+  mode=m; $("m-letters").setAttribute("aria-pressed", m==="letters"); $("m-bonus").setAttribute("aria-pressed", m==="bonus");
+  $("bonusTools").hidden = m!=="bonus"; render();
+}
+$("m-letters").onclick=()=>setMode("letters"); $("m-bonus").onclick=()=>setMode("bonus");
+$("bStd").onclick=()=>{ state.bonus[state.game]= state.game==="crossplay" ? cpBonus() : stdBonus(); save(); render(); };
+$("bNone").onclick=()=>{ state.bonus[state.game]=blankGrid(); save(); render(); };
+
+function setGame(g){
+  state.game=g; save();
+  $("g-scrabble").setAttribute("aria-pressed", g==="scrabble"); $("g-crossplay").setAttribute("aria-pressed", g==="crossplay");
+  results=[]; selIdx=-1; renderResults(); render();
+}
+$("g-scrabble").onclick=()=>setGame("scrabble"); $("g-crossplay").onclick=()=>setGame("crossplay");
+
+/* ---------- rack + solve ---------- */
+const rackEl = $("rack");
+rackEl.value = state.rack;
+rackEl.addEventListener("input", () => {
+  rackEl.value = rackEl.value.toUpperCase().replace(/[^A-Z?]/g,"").slice(0,7);
+  state.rack = rackEl.value; save();
+});
+rackEl.addEventListener("keydown", e => { if (e.key==="Enter") runSolve(); });
+$("solve").onclick = runSolve;
+
+function runSolve(){
+  if (!dict) return;
+  const rack = rackEl.value;
+  if (!rack){ $("results").innerHTML = `<p class="empty">Scrivi prima le lettere del leggio.</p>`; return; }
+  $("solve").disabled = true; $("solve").textContent = "Calcolo…";
+  setTimeout(() => {
+    const t0 = performance.now();
+    const res = WGS.solve(state.board.map(r=>r.join("")), bonus(), rack, state.game, dict, 10);
+    results = res.plays; selIdx = results.length ? 0 : -1;
+    $("solve").disabled = false; $("solve").textContent = "Risolvi";
+    renderResults(Math.round(performance.now()-t0), res.considered);
+    render();
+  }, 30);
+}
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+let lastInfo = "";
+function renderResults(ms, considered){
+  if (ms !== undefined) lastInfo = `${considered.toLocaleString("it-IT")} mosse legali valutate in ${ms} ms`;
+  const box = $("results");
+  $("playActions").hidden = selIdx < 0;
+  if (!results.length){ box.innerHTML = lastInfo && ms!==undefined ? `<p class="empty">Nessuna mossa legale trovata.</p>` : `<p class="empty">Inserisci il leggio e premi Risolvi.</p>`; return; }
+  const rows = results.map((p,i) => {
+    const tags = (p.bingo?`<span class="tag">BINGO</span>`:"");
+    const subs = [];
+    if (p.blanksAs.length) subs.push(`jolly = ${p.blanksAs.join(", ")}`);
+    if (p.crosses.length) subs.push("forma anche " + p.crosses.map(x=>`${x.word} ${x.points}`).join(", "));
+    return `<tr class="${i===selIdx?"sel":""}" data-i="${i}"><td class="n">${i+1}</td><td><span class="w">${esc(p.word)}</span>${tags}${subs.length?`<span class="sub">${esc(subs.join(" · "))}</span>`:""}</td><td class="n"><b>${p.points}</b></td><td class="n">R${p.row+1} C${p.col+1} ${p.dir==="across"?"→":"↓"}</td><td class="n">${p.tilesUsed}</td><td class="w">${esc(p.leave||"—")}</td></tr>`;
+  }).join("");
+  box.innerHTML = `<div class="scroll"><table><thead><tr><th class="n">#</th><th>Parola</th><th class="n">Punti</th><th class="n">Posizione</th><th class="n">Tess.</th><th>Resto</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">${esc(lastInfo)}. Tocca una riga per vederla sulla plancia.</p>`;
+}
+$("results").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  selIdx = +tr.dataset.i; renderResults(); render();
+});
+$("unpreview").onclick = () => { selIdx=-1; renderResults(); render(); };
+$("commit").onclick = () => {
+  const p = results[selIdx]; if (!p) return;
+  for (const t of p.placed) state.board[t.r][t.c] = t.blank ? t.ch.toLowerCase() : t.ch;
+  state.rack = p.leave; rackEl.value = p.leave;
+  results=[]; selIdx=-1; lastInfo=""; save(); renderResults(); render();
+};
+
+/* ---------- word check ---------- */
+function check(){
+  const w = $("check").value.trim().toUpperCase().replace(/[^A-Z]/g,"");
+  const out = $("checkOut");
+  if (!w || !dict){ out.textContent=""; return; }
+  const ok = dict.has(w);
+  out.textContent = ok ? `✓ ${w} è valida` : `✗ ${w} non è nel dizionario`;
+  out.style.color = ok ? "var(--ink)" : "var(--acc)";
+}
+$("checkBtn").onclick = check;
+$("check").addEventListener("keydown", e => { if (e.key==="Enter") check(); });
+
+/* ---------- screenshot reading ---------- */
+$("shot").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const note = $("ocrNote"); note.hidden = false; note.textContent = "Lettura dello screenshot…";
+  try {
+    const bmp = await createImageBitmap(f);
+    const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+    const ctx = cv.getContext("2d", {willReadFrequently:true}); ctx.drawImage(bmp,0,0);
+    const res = CrossplayOCR.read(ctx.getImageData(0,0,cv.width,cv.height));
+    state.board = res.board.map(r=>r.split(""));
+    state.rack = res.rack; rackEl.value = res.rack;
+    unsure = new Set(res.unsure.map(([r,c])=>r*N+c));
+    results=[]; selIdx=-1; lastInfo=""; cur=null;
+    setGame("crossplay");
+    if (state.bonus.crossplay.every(r=>r.every(x=>x==="."))) state.bonus.crossplay = cpBonus();
+    save(); render();
+    const tiles = res.board.join("").replace(/\./g,"").length, blanks = (res.board.join("").match(/[a-z]/g)||[]).length;
+    note.textContent = `Letti ${tiles} tasselli sulla plancia${blanks?` (${blanks} jolly)`:""} e il leggio ${res.rack||"(vuoto)"}. ` +
+      (unsure.size ? `Controlla le ${unsure.size} caselle tratteggiate, poi premi Risolvi.` : "Dai un'occhiata veloce, poi premi Risolvi.");
+    if (dict && res.rack) runSolve();
+  } catch(err) {
+    note.textContent = "Non riesco a leggere questo screenshot: " + err.message + ". Usa uno screenshot intero della partita.";
+  }
+});
+
+/* ---------- dictionary ---------- */
+async function loadDict(){
+  try {
+    if (!("DecompressionStream" in window)) throw new Error("browser troppo vecchio (manca DecompressionStream)");
+    const bin = Uint8Array.from(atob(window.DICT_GZ), ch => ch.charCodeAt(0));
+    const text = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    await new Promise(r=>setTimeout(r,0));
+    dict = new WGS.Dict(text.split("\n"));
+    $("status").textContent = `${dict.size.toLocaleString("it-IT")} parole · tutto offline, niente IA`;
+    $("solve").disabled = false;
+  } catch(err){
+    $("status").textContent = "Errore nel dizionario: " + err.message;
+  }
+}
+
+setGame(state.game); setDir("across"); render(); loadDict();
+}
+</script>
+</body>
+</html>
