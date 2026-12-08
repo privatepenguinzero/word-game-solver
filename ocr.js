@@ -94,14 +94,36 @@ function rackTiles(px,W,H,bottom){
   for(let x=0;x<W;x++){if(band(x)){const s=x;while(x<W&&band(x))x++;if(x-s>W*0.06)tiles.push([s,x-1]);}}
   return tiles.map(([a,b])=>({x0:a,y0,w:b-a+1,h:y1-y0+1}));
 }
+/* Find the 14 white gutters between cells along one axis: the gutter is the brightest line
+   near each expected position. Returns 16 boundaries (outer edges + gutter centres). */
+function gutters(px,W,a0,a1,b0,b1,horizontal){
+  const n=a1-a0+1, prof=new Float64Array(n);
+  for(let i=0;i<n;i++){let c=0;
+    for(let j=b0;j<=b1;j++){const o=horizontal?(j*W+a0+i)*4:((a0+i)*W+j)*4;if(Math.min(px[o],px[o+1],px[o+2])>=246)c++;}
+    prof[i]=c/(b1-b0+1);}
+  const p=n/15, bounds=[a0], found=[];
+  for(let k=1;k<15;k++){
+    const e=k*p, lo=Math.max(1,Math.round(e-0.3*p)), hi=Math.min(n-2,Math.round(e+0.3*p));
+    let mx=0;for(let i=lo;i<=hi;i++)mx=Math.max(mx,prof[i]);
+    if(mx<0.2){bounds.push(a0+e);found.push(false);continue;}
+    let s=0,c=0;for(let i=lo;i<=hi;i++)if(prof[i]>=0.9*mx){s+=i;c++;}
+    bounds.push(a0+s/c);found.push(true);
+  }
+  bounds.push(a1+1);
+  // sanity: gutters must be increasing and roughly evenly spaced, else fall back to uniform
+  const ok=bounds.every((v,i)=>!i||((v-bounds[i-1])>0.6*p&&(v-bounds[i-1])<1.4*p));
+  return {bounds:ok?bounds:Array.from({length:16},(_,i)=>a0+i*n/15),measured:ok?found.filter(Boolean).length:0};
+}
 function read(imgData){
   const {data:px,width:W,height:H}=imgData;
   const bb=boardBox(px,W,H);
   if(!bb) throw new Error("plancia non trovata nello screenshot");
-  const size=Math.max(bb.b-bb.t,bb.r-bb.l), p=(size+size*0.0045)/15, s=Math.floor(p*0.94);
+  const gx=gutters(px,W,bb.l,bb.r,bb.t,bb.b,true), gy=gutters(px,W,bb.t,bb.b,bb.l,bb.r,false);
   const board=[], unsure=[];
   for(let R=0;R<15;R++){let row="";for(let C=0;C<15;C++){
-    const c=crop(px,W,Math.floor(bb.l+C*p),Math.floor(bb.t+R*p),s,s);
+    const x0=gx.bounds[C], x1=gx.bounds[C+1], y0=gy.bounds[R], y1=gy.bounds[R+1];
+    const ix=(x1-x0)*0.03, iy=(y1-y0)*0.03;
+    const c=crop(px,W,Math.round(x0+ix),Math.round(y0+iy),Math.max(4,Math.floor(x1-x0-2*ix)),Math.max(4,Math.floor(y1-y0-2*iy)));
     if(!isTile(c)){row+=".";continue;}
     const a=analyze(c);
     if(!a.letter){row+=".";unsure.push([R,C]);continue;}
@@ -113,7 +135,7 @@ function read(imgData){
     const c=crop(px,W,t.x0,t.y0,t.w,t.h), a=analyze(c);
     rack+=a.letter?readLetter(a.letter,c.w).ch:"?";
   }
-  return {board,rack:rack.slice(0,7),unsure};
+  return {board,rack:rack.slice(0,7),unsure,grid:{cols:gx.measured,rows:gy.measured}};
 }
 g.CrossplayOCR={read};
 })(typeof window!=="undefined"?window:globalThis);
