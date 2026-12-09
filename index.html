@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Word Game Solver</title>
-<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese ENABLE. Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
+<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese (ENABLE + Wordnik). Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Black&display=swap" rel="stylesheet">
 <style>
@@ -131,7 +131,7 @@ tbody tr.sel{background:color-mix(in srgb,var(--acc) 18%,transparent)}
     <h2>Parola valida?</h2>
     <div class="rackRow"><input id="check" placeholder="QUIXOTRY" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Parola da controllare"><button id="checkBtn">Controlla</button></div>
     <p id="checkOut" aria-live="polite"></p>
-    <p class="hint">Dizionario ENABLE (inglese, molto vicino a NWL). Crossplay usa una lista più severa: le parole rare potrebbero non passare.</p>
+    <p class="hint">Dizionario ENABLE + Wordnik (inglese, vicino a NWL: comprende parole recenti come MEGA, GI, ZA). Crossplay usa una lista più severa: le parole rare potrebbero non passare.</p>
   </div>
 </section>
 </main>
