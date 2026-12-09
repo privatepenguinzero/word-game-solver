@@ -50,7 +50,11 @@ function analyze(c){
   for(let i=0;i<w*h;i++)mask[i]=Math.min(px[i*4],px[i*4+1],px[i*4+2])>170?1:0;
   const cs=components(mask,w,h,true).filter(k=>k.area>4);
   if(!cs.length) return {letter:null,nums:[]};
-  const letter=cs.reduce((a,k)=>k.area>a.area?k:a);
+  // the tile value sits in the top-right corner: it is never the letter (a blank shows only its "0")
+  const corner=k=>k.x0>w*0.55&&k.y1<h*0.5;
+  const body=cs.filter(k=>!corner(k));
+  if(!body.length) return {letter:null,nums:cs.filter(corner),w,h};
+  const letter=body.reduce((a,k)=>k.area>a.area?k:a);
   if(letter.area<w*h*0.02) return {letter:null,nums:cs.filter(k=>k.x0>w*0.55&&k.y1<h*0.5),w,h};
   const nums=cs.filter(k=>k!==letter&&k.x0>w*0.4&&k.y1<h*0.5&&k.area>2);
   return {letter,nums,w,h};
