@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Word Game Solver</title>
-<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese (ENABLE + Wordnik). Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
+<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese (ENABLE + Wordnik, oppure una lista caricata dall'utente e tenuta solo sul dispositivo). Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Black&display=swap" rel="stylesheet">
 <style>
@@ -92,6 +92,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .upload{display:flex;align-items:center;justify-content:center;min-height:48px;margin-bottom:12px;border:2px dashed var(--board);border-radius:12px;color:var(--ink);font-weight:600;cursor:pointer;text-align:center;padding:6px 12px}
 .upload:focus-within{outline:3px solid var(--acc);outline-offset:2px}
 .upload input{position:absolute;opacity:0;width:1px;height:1px}
+.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer;position:relative}
+.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
 #rack{flex:1 1 180px;min-height:52px;font:24px/1 "Archivo Black",sans-serif;letter-spacing:.18em;text-transform:uppercase;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 #solve{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:800;min-width:120px;min-height:52px}
 #solve:disabled{opacity:.5}
@@ -131,7 +134,9 @@ tbody tr.sel{background:color-mix(in srgb,var(--acc) 18%,transparent)}
     <h2>Parola valida?</h2>
     <div class="rackRow"><input id="check" placeholder="QUIXOTRY" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Parola da controllare"><button id="checkBtn">Controlla</button></div>
     <p id="checkOut" aria-live="polite"></p>
-    <p class="hint">Dizionario ENABLE + Wordnik (inglese, vicino a NWL: comprende parole recenti come MEGA, GI, ZA). Crossplay usa una lista più severa: le parole rare potrebbero non passare.</p>
+    <p class="hint" id="dictHint"></p>
+    <div class="actions"><label class="btn"><input type="file" id="dictFile" accept=".txt,text/plain"><span>Carica dizionario</span></label><button id="dictReset" hidden>Usa quello incluso</button></div>
+    <p class="hint">Puoi caricare una tua lista di parole (file .txt, una parola per riga). Resta solo su questo dispositivo: non viene inviata a nessuno.</p>
   </div>
 </section>
 </main>
@@ -354,19 +359,60 @@ $("shot").addEventListener("change", async e => {
 });
 
 /* ---------- dictionary ---------- */
+const BUILTIN_NOTE = "Dizionario incluso: ENABLE + Wordnik (inglese, vicino a NWL). Crossplay usa una lista più severa: le parole rare potrebbero non passare.";
+function idb(mode, fn){
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open("wgs-dict", 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore("d");
+    rq.onerror = () => rej(rq.error);
+    rq.onsuccess = () => {
+      const tx = rq.result.transaction("d", mode), st = tx.objectStore("d");
+      const r = fn(st);
+      tx.oncomplete = () => res(r && r.result);
+      tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+const getCustom = () => idb("readonly", st => st.get("custom")).catch(() => null);
+const putCustom = v => idb("readwrite", st => st.put(v, "custom"));
+const delCustom = () => idb("readwrite", st => st.delete("custom"));
+
+function useWords(list, label){
+  dict = new WGS.Dict(list);
+  $("status").textContent = `${dict.size.toLocaleString("it-IT")} parole · tutto offline, niente IA`;
+  $("dictHint").textContent = label;
+  $("solve").disabled = false;
+  results=[]; selIdx=-1; lastInfo=""; renderResults(); render(); check();
+}
+async function builtinWords(){
+  if (!("DecompressionStream" in window)) throw new Error("browser troppo vecchio (manca DecompressionStream)");
+  const bin = Uint8Array.from(atob(window.DICT_GZ), ch => ch.charCodeAt(0));
+  return (await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text()).split("\n");
+}
 async function loadDict(){
   try {
-    if (!("DecompressionStream" in window)) throw new Error("browser troppo vecchio (manca DecompressionStream)");
-    const bin = Uint8Array.from(atob(window.DICT_GZ), ch => ch.charCodeAt(0));
-    const text = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    const custom = await getCustom();
     await new Promise(r=>setTimeout(r,0));
-    dict = new WGS.Dict(text.split("\n"));
-    $("status").textContent = `${dict.size.toLocaleString("it-IT")} parole · tutto offline, niente IA`;
-    $("solve").disabled = false;
+    if (custom && custom.text) {
+      useWords(custom.text.split(/\r?\n/), `Dizionario caricato da te: ${custom.name}.`);
+      $("dictReset").hidden = false;
+    } else {
+      useWords(await builtinWords(), BUILTIN_NOTE);
+      $("dictReset").hidden = true;
+    }
   } catch(err){
     $("status").textContent = "Errore nel dizionario: " + err.message;
   }
 }
+$("dictFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const text = await f.text();
+  const n = text.split(/\r?\n/).filter(w => /^[A-Za-z]{2,15}$/.test(w.trim())).length;
+  if (n < 1000) { $("dictHint").textContent = `${f.name} non sembra una lista di parole (${n} parole valide trovate). Serve un file .txt con una parola per riga.`; return; }
+  try { await putCustom({ name: f.name, text }); } catch(err) { $("dictHint").textContent = "Non riesco a salvarlo sul dispositivo: " + err.message; return; }
+  loadDict();
+});
+$("dictReset").onclick = async () => { await delCustom(); loadDict(); };
 
 setGame(state.game); setDir("across"); render(); loadDict();
 }
