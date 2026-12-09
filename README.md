@@ -5,7 +5,7 @@ Webapp per Scrabble e NYT Crossplay che trova le mosse con il punteggio più alt
 - `index.html`: l'interfaccia
 - `engine.js`: il motore che cerca le mosse e calcola i punteggi
 - `ocr.js`: la lettura degli screenshot di Crossplay, con il confronto a modelli
-- `dict.js`: il dizionario compresso, unione di ENABLE (pubblico dominio) e della [wordlist Wordnik](https://github.com/wordnik/wordlist) (MIT)
+- `dict.js`: il dizionario inglese compresso (196.419 parole)
 
 ## Pubblicarla con GitHub Pages
 

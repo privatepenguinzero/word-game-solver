@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Word Game Solver</title>
-<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate su un dizionario inglese (ENABLE + Wordnik, oppure una lista caricata dall'utente e tenuta solo sul dispositivo). Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
+<meta name="claude:search" content="Risolutore per Scrabble e NYT Crossplay che gira tutto nel browser, senza intelligenza artificiale. Si carica uno screenshot di Crossplay (letto con un riconoscimento a modelli, non IA) oppure si trascrive la plancia toccando le caselle, si inserisce il leggio e l'app elenca le mosse legali con il punteggio più alto, verificate sul dizionario inglese incluso (oppure su una lista caricata dall'utente e tenuta solo sul dispositivo). Plancia 15x15 con tessere color acero e caselle bonus colorate, anteprima e conferma della mossa.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Black&display=swap" rel="stylesheet">
 <style>
@@ -359,7 +359,7 @@ $("shot").addEventListener("change", async e => {
 });
 
 /* ---------- dictionary ---------- */
-const BUILTIN_NOTE = "Dizionario incluso: ENABLE + Wordnik (inglese, vicino a NWL). Crossplay usa una lista più severa: le parole rare potrebbero non passare.";
+const BUILTIN_NOTE = "Dizionario incluso: lista inglese di 196.419 parole. Crossplay potrebbe rifiutare qualche parola rara.";
 function idb(mode, fn){
   return new Promise((res, rej) => {
     const rq = indexedDB.open("wgs-dict", 1);
